@@ -1,0 +1,39 @@
+# Python / Backend
+backend/venv/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Environment variables & secrets (NEVER commit real keys)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Node / Frontend
+frontend/node_modules/
+node_modules/
+frontend/dist/
+dist/
+*.local
+
+# ML weights, caches & raw datasets (keep repo lightweight)
+*.pt
+*.pth
+*.safetensors
+*.onnx
+*.bin
+*.npy
+*.npz
+data/raw/
+data/cache/
+.hf_cache/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

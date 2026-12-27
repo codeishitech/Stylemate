@@ -1,0 +1,5 @@
+# Core API dependencies (lightweight — no PyTorch/ML frameworks locally)
+# Matches currently installed versions in backend/venv (Python 3.13.0)
+fastapi==0.168.5
+uvicorn==0.58.0
+pydantic==2.14.4
