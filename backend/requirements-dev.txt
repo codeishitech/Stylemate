@@ -1,0 +1,4 @@
+# Local development & testing dependencies (kept separate so production images stay lean)
+-r requirements.txt
+pytest==9.2.0
+httpx==0.29.0
