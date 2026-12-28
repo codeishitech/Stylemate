@@ -14,28 +14,37 @@
 
 ## Quick Status Overview
 
-| ID | Topic | Status | Summary |
-|---|---|---|---|
-| ADR-001 | MVP Scope & Architecture | Accepted | Focused visual-search + outfit-ranking MVP; decoupled frontend / ML API / DB |
-| ADR-002 | Frontend & Hosting | Accepted | React + TypeScript + Tailwind CSS (Vite) on Vercel Hobby |
+| ADR-001 | MVP Scope & Roadmap | Accepted | Modular monolith; M0–M8 milestone plan; `pydantic-settings` + `pytest`/`httpx` in M1 |
+| ADR-002 | Frontend & Hosting | Accepted | React + TypeScript + Vite + Tailwind CSS; native Vercel deployment (no frontend Docker wrapper) |
 | ADR-003 | Backend Framework | Accepted | FastAPI (extending existing `backend/main.py`) |
-| ADR-004 | Database, Storage & Vector Search | Accepted | Supabase Free Tier (PostgreSQL + `pgvector` HNSW + Storage) |
-| ADR-005 | Vector Table Schema | Accepted | Separate `product_embeddings` table keyed by `model_name` |
-| ADR-006 | Vision Models | Provisional (Benchmark) | `patrickjohncyh/fashion-clip` (512-d) vs. `Marqo/marqo-fashionSigLIP` (768-d) |
+| ADR-004 | DB, Storage & Access Pattern | Accepted (Eval Access) | Supabase Free (PostgreSQL + `pgvector` HNSW + Storage); evaluate `supabase` client vs. `psycopg` |
+| ADR-005 | Vector Table Schema | Accepted | Separate tables: `product_embeddings_fashionclip` (512-d) & `product_embeddings_siglip` (768-d) |
+| ADR-006 | Vision Models & Runtime | Under Evaluation | Benchmark FashionCLIP vs. FashionSigLIP & FP32/INT8/FP16 (where supported); ONNX Runtime under evaluation |
 | ADR-007 | Embedding Generation | Accepted | Cloud notebooks (Google Colab / Kaggle) — zero local ML weights |
-| ADR-008 | ML Backend Hosting | Provisional (Verify) | Verify HF Spaces free creation limits; fallback to Gradio ZeroGPU or ONNX on Render/Koyeb |
+| ADR-008 | ML Backend Hosting | Under Evaluation | HF Docker/Gradio locked; select host after M4–M7 RAM/latency measurements (Render Free is candidate) |
 | ADR-009 | Product Dataset & Links | Provisional (Verify) | Curated 500–1,000 item public dataset + honest retail search links (no scraping) |
 | ADR-010 | Auth & Local Dev Hygiene | Accepted | No login wall; lightweight local env; `.env` + `.gitignore` before first commit |
-| ADR-011 | Deferred / Stretch Scope | Deferred | Garment detection, AI Fashion Buddy (free API), LightGBM, self-hosted LLMs |
+| ADR-011 | Deferred / Stretch Scope | Deferred | Microservices, Redis, Celery/ARQ, K8s, self-hosted LLMs, LightGBM, detection, chat helper |
 
 ---
 
-## ADR-001: MVP Scope & Decoupled Modular Architecture
-- **Status:** Accepted
+## ADR-001: MVP Scope, Engineering Workflow & Modular Architecture
+- **Status:** Accepted (Provisional Roadmap M0–M8)
 - **Decision:** Build a decoupled three-part architecture (static frontend + FastAPI ML backend + Supabase DB/storage) focused on image-based visual search, embedding generation, vector retrieval, rule-based outfit ranking, and measurable offline evaluation. Keep the FastAPI backend as a modular monolith (clean internal modules, not microservices).
-- **Reason:** Fits a 7-day timeline while still showcasing production ML patterns (separation of concerns, offline batch pipelines, reproducible evaluation).
+- **Approved Milestone Plan (provisional):**
+  - **M0:** Repo hygiene, `DECISIONS.md` alignment, minimal `README.md`, GitHub remote.
+  - **M1:** Backend foundation (`pydantic-settings` for typed config, env-driven CORS, `pytest` + `httpx` smoke tests).
+  - **M2:** Frontend foundation (React + TypeScript + Vite + Tailwind CSS preserving `#f8f5f2` / `#292321` theme).
+  - **M3:** Curated catalogue (500–1,000 items), image upload via Supabase Storage, read API + catalogue UI.
+  - **M4:** Cloud notebook benchmarking (FashionCLIP vs. FashionSigLIP; original vs. quantized runtimes).
+  - **M5:** Live visual search (`pgvector` SQL function/RPC + chosen inference runtime + upload & sample outfits UI).
+  - **M6:** Rule-based outfit recommendation & ranking ("Style What You Own") + `localStorage` saved looks.
+  - **M7:** Containerization (Docker/Compose once dependencies stabilize), resource-measured hosting selection & deployment.
+  - **M8:** Stretch features (multi-garment detection, conversational helper via free API grounded in DB).
+- **Dependency Policy:** Introduce packages strictly when the relevant milestone requires them (no preemptive installs).
+- **Reason:** Fits a focused portfolio timeline while showcasing real engineering discipline (separation of concerns, typed config, automated tests, offline batch pipelines, reproducible evaluation).
 - **Alternatives Considered:**
-  - *Full microservices (separate Vision, Retrieval, Recommendation, LLM containers):* Over-engineered for 1 week and impossible to host cleanly on free tiers.
+  - *Full microservices (separate Vision, Retrieval, Recommendation, LLM containers):* Over-engineered for MVP and unsuitable for free tiers.
   - *Frontend calling external LLM/vision APIs directly:* Faster, but weak signal for an AI/ML Engineer portfolio.
 - **Advantages & Trade-offs:**
   - (+) Clear boundaries make it easy to test, explain in interviews, and swap models later.
@@ -49,6 +58,7 @@
 - **Status:** Accepted
 - **Decision:** Migrate the existing static HTML/CSS/JS prototype to React + TypeScript + Tailwind CSS (via Vite), preserving its visual direction (`#f8f5f2` background, `#292321` foreground). Deploy to **Vercel Hobby (Free)**.
 - **Reason:** Industry-standard frontend stack; Vercel auto-deploys from GitHub with zero config and supports SPA routing smoothly.
+- **Deployment Strategy (M7):** Prefer **Vercel's native static frontend deployment** rather than unnecessarily wrapping a Vite SPA in a Docker/Nginx container. Containerize frontend/backend separately only if a concrete local/self-hosted requirement justifies it.
 - **Verified Free-Tier Limits (checked Dec 2026):**
   - 100 GB Fast Data Transfer/month, 10 GB Fast Origin Transfer/month, 1M CDN requests/month.
   - Strictly **non-commercial / personal use only** (fits a portfolio project).
@@ -100,14 +110,19 @@
 - **Advantages & Trade-offs:**
   - (+) One dashboard, one set of credentials, native SQL + vector queries, easy to inspect tables visually.
   - (–) Must manually wake the project (or send periodic lightweight health pings) before sharing links with recruiters; must keep SQL schema/seed scripts in Git because there are no free backups.
+- **Database Access Pattern (Under Evaluation for M3):**
+  - Use the **Supabase Python client** for Supabase APIs such as **Storage** where appropriate.
+  - Evaluate **direct PostgreSQL access via `psycopg` (v3)** vs. **Supabase PostgREST + `.rpc()` SQL functions** before choosing the primary DB access pattern. **Do not introduce both `supabase` DB access and `psycopg` without a clear separation of responsibilities.**
+  - **Verified Supabase Free-Tier Networking Catch (Dec 2026):** Direct Postgres host (`db.<project-ref>.supabase.co:5432`) is **IPv6-only**. IPv4-only environments must connect through the **Supavisor shared pooler** (`*.pooler.supabase.com`): port `5432` (**Session mode** for long-running servers) or port `6543` (**Transaction mode** for serverless/short-lived connections).
+  - **Similarity Retrieval:** Use a database-side SQL function/RPC (`pgvector` cosine distance + metadata filters) where appropriate so filtering and vector ranking stay atomic inside PostgreSQL.
 - **Limitations & Reconsideration Triggers:** Revisit a dedicated vector engine (Qdrant/FAISS) if the catalogue grows past ~500k–1M vectors or query latency/DB RAM becomes a bottleneck. Revisit Cloudflare R2 if image egress approaches 5 GB/month.
 
 ---
 
-## ADR-005: Separate `product_embeddings` Table Keyed by Model
+## ADR-005: Separate Embedding Tables per Model
 - **Status:** Accepted
-- **Decision:** Store embeddings in a dedicated `product_embeddings` table (keyed by `product_id`, `model_name`, `embedding_type`) rather than as a column on `products`. Note: since `pgvector` indexes work best on fixed dimensions, use model-specific partial tables or separate vector columns/tables (e.g., `embeddings_fashionclip` at 512-d vs. `embeddings_fashionsiglip` at 768-d) if both models stay indexed simultaneously with HNSW.
-- **Reason:** FashionCLIP (`512` dims) and FashionSigLIP (`768` dims) have **different vector sizes and incompatible vector spaces**. Separating them lets us benchmark both models cleanly on the exact same catalogue without altering product metadata.
+- **Decision:** Store embeddings in separate tables per model (`product_embeddings_fashionclip` with `vector(512)` and `product_embeddings_siglip` with `vector(768)` in `backend/db/schema.sql`), linked via `product_id` foreign key with `ON DELETE CASCADE`, rather than as a column on `products`.
+- **Reason:** FashionCLIP (`512` dims) and FashionSigLIP (`768` dims) have **different vector sizes and incompatible vector spaces**. Separating them lets us benchmark both models cleanly with dedicated HNSW indexes on the exact same catalogue without altering product metadata.
 - **Alternatives Considered:**
   - *Single `embedding` column on `products`:* Forces destructive migrations whenever changing models.
 - **Advantages & Trade-offs:**
@@ -117,23 +132,32 @@
 
 ---
 
-## ADR-006: Pretrained Vision Models — Benchmark Before Selecting
-- **Status:** Provisional (Benchmark in Day 3/4)
-- **Decision:** Benchmark two open-weight fashion vision-language models on our curated dataset before committing to one for deployment:
+## ADR-006: Pretrained Vision Models & Inference Runtime — Benchmark Before Selecting
+- **Status:** Under Evaluation (M4–M5)
+- **Decision:** Benchmark two open-weight fashion vision-language models (and compatible pretrained baselines) on our curated dataset before committing to one for deployment:
   1. **`patrickjohncyh/fashion-clip`** — **MIT License**, ~150M params, **512-dim** embeddings (updated FashionCLIP 2.0 based on `laion/CLIP-ViT-B-32-laion2B-s34B-b79K`).
-  2. **`Marqo/marqo-fashionSigLIP`** — **Apache 2.0 License**, ~203M params, **768-dim** embeddings (~600–800 MB FP32; requires `trust_remote_code=True` in `transformers` or `open_clip_torch`).
-- **Important Verified Reality Check (Dec 2026):**
+  2. **`Marqo/marqo-fashionSigLIP`** — **Apache 2.0 License**, ~203M params, **768-dim** embeddings (~600–800 MB FP32; requires `trust_remote_code=True` in `transformers` or `open_clip_torch`; also publishes `onnx/vision_model_int8.onnx` ~94 MB).
+- **Runtime & Quantization Evaluation (ONNX Runtime under evaluation):**
+  - Do **not** select ONNX Runtime or a quantized model solely because its file size is smaller.
+  - Benchmark across:
+    - Original PyTorch model vs. quantized variants (`FP32`, `INT8`, and `FP16` **only** where the model and execution provider natively support it).
+    - Retrieval quality & accuracy drift (Recall@K, Precision@K, cosine similarity drift vs. FP32 baseline).
+    - Peak RAM usage (critical for constrained free containers).
+    - Inference latency (cold load + single-image encode).
+    - Compatibility with the eventual hosting environment (CPU architecture, Python version, wheel availability).
+  - **Verified CPU Execution Caveat (Dec 2026):** Under `onnxruntime`'s default `CPUExecutionProvider`, **`FP16` is often slower than `FP32`** on standard x86 CPUs without native FP16 instructions due to runtime `Cast` overhead back to FP32. Test `FP16` only on providers/hardware that support it natively.
+- **Important Verified API Reality Check (Dec 2026):**
   - Hugging Face **Inference Providers** (`router.huggingface.co`) give **$0 monthly credits** on free accounts (`HTTP 402`).
   - `Marqo/marqo-fashionSigLIP` uses custom code (`trust_remote_code=True`) and is **not** usable out of the box via generic serverless router endpoints.
   - Therefore, **do not assume free hosted Hugging Face Inference API access** for either model.
 - **Alternatives Considered:**
   - *Generic OpenAI CLIP (`ViT-B/32`):* Baseline option worth including in the benchmark notebook to show *why* fashion fine-tuning improves Recall@K.
-  - *Training a custom model from scratch:* Out of scope for 1 week and unnecessary given strong pretrained fashion encoders.
+  - *Training a custom model from scratch:* Out of scope and unnecessary given strong pretrained fashion encoders.
 - **Advantages & Trade-offs:**
   - (+) Both licenses (MIT / Apache 2.0) are permissive and portfolio-safe.
-  - (+) Comparing them quantitatively (Recall@K, Precision@K, embedding time, RAM/disk footprint) gives strong AI/ML Engineer portfolio credibility.
-  - (–) Running inference on a free server requires solving the hosting/RAM constraint (see ADR-008).
-- **Limitations & Reconsideration Triggers:** If `marqo-fashionSigLIP` proves too slow or memory-heavy on free CPU hosting, select `fashion-clip` (or an INT8/FP16 ONNX-quantized vision encoder only, since text encoder isn't needed for pure image-to-image search).
+  - (+) Quantitative model + runtime benchmarking provides strong AI/ML Engineer portfolio credibility.
+  - (–) Running inference on a free server requires matching peak RAM and CPU latency to real host limits (see ADR-008).
+- **Limitations & Reconsideration Triggers:** Re-evaluate model or quantization choice whenever measured Recall@K drops unacceptably, peak RAM approaches container limits, or latency degrades recruiter usability.
 
 ---
 
@@ -150,20 +174,23 @@
 
 ---
 
-## ADR-008: ML Backend Hosting Strategy (VERIFICATION REQUIRED)
-- **Status:** Provisional — **must verify account permissions before building**
-- **Decision:** Intended target is **Hugging Face Spaces** (`CPU basic`: 2 vCPU, 16 GB RAM, ephemeral disk, sleeps after 48h inactivity). However, **verification surfaced an important restriction:**
-  - Per current Hugging Face Spaces docs (Dec 2026), **creating new Docker Spaces (and standard CPU Gradio Spaces) may require a Hugging Face PRO subscription ($9/mo)** on personal accounts.
-  - Free personal accounts (verified email, >30 days old) are guaranteed access to **Static HTML Spaces** and up to **2 Gradio Spaces on ZeroGPU**.
-- **Action Required (Day 1):** Log into your Hugging Face account and check which Space SDK/hardware options are unlocked at $0 before writing deployment code.
-- **Pre-Planned $0 Fallbacks (if Docker Spaces require PRO):**
-  1. **Fallback A — Gradio ZeroGPU Space (Free):** Host the vision encoder inside a Gradio Space on ZeroGPU (optionally exposing a clean API via Gradio client/HTTP or `gr.mount_gradio_app`). Best ML performance and $0.
-  2. **Fallback B — Render or Koyeb Free Tier (512 MB RAM, no card) + Quantized ONNX Vision Encoder:** Export *only* the image encoder (e.g., `fashion-clip` vision encoder is ~353 MB FP32, ~90–100 MB quantized INT8 in ONNX Runtime without PyTorch!) so FastAPI stays comfortably under 512 MB RAM. Cold starts: Render sleeps after 15 min, Koyeb after 1 hr.
-  3. **Fallback C — Oracle Cloud Always Free / Google Cloud Run:** More RAM, but requires a credit card for identity verification (avoid unless user opts in).
+## ADR-008: ML Backend Hosting & Containerization Strategy
+- **Status:** Under Evaluation — **select after M4–M5/M7 resource and compatibility testing**
+- **Verified Platform Checks (Dec 2026):**
+  - **Hugging Face Spaces (user's new free account):** Both **Docker** and **Gradio** Spaces are locked behind paid plans — only **Static HTML Spaces** are free.
+  - **Koyeb:** New accounts now require paid plans / credit card verification.
+  - **Render Free Tier:** Verified **no credit card required**, **512 MB RAM**, ~0.1 CPU, **750 hrs/month**, Docker & Python native runtimes, 5 GB egress/month; spins down after **15 min** of inactivity (~30–60s cold start), ephemeral disk.
+  - **Oracle Cloud Always Free / Google Cloud Run:** More RAM, but require a credit card for identity verification.
+- **Decision:** Do **not** lock a final backend host until M4–M5 establishes actual model runtime dependencies, peak RAM, and CPU latency. Introduce **Docker and Docker Compose in M7** (once dependencies stabilize), keeping backend containerization separate from Vercel's native frontend deployment.
+- **Candidate Paths to Evaluate:**
+  1. **Render Free (512 MB RAM, no card) + lightweight runtime** (e.g., ONNX Runtime if measured peak RAM & accuracy drift pass).
+  2. **Alternative free container platforms** verified at M7 against measured resource requirements.
+  3. **Client-side WASM/WebGPU (`Transformers.js`)** as a contingency if no free server meets RAM/latency needs (trade-off: visitor downloads model weights once).
+  4. **Hugging Face ZeroGPU** if unlocked once the account passes 30 days old (revisit post-MVP).
 - **Advantages & Trade-offs:**
-  - (+) Verifying early prevents losing Day 6–7 to an unexpected paywall.
-  - (–) Cold starts (~30–60s) on any $0 sleeping host require clear UX messaging ("Waking up AI engine...").
-- **Limitations & Reconsideration Triggers:** Choose the final hosting path immediately after checking the HF dashboard on Day 1.
+  - (+) Selecting after measuring prevents building Docker/deploy plumbing around a host that OOMs or requires payment.
+  - (–) Any sleeping $0 host introduces cold starts requiring clear loading UX.
+- **Limitations & Reconsideration Triggers:** Re-evaluate hosting immediately once M4–M5 produces peak RAM, container image size, and p95 CPU latency measurements.
 
 ---
 
@@ -198,9 +225,11 @@
 ---
 
 ## ADR-011: Deferred & Stretch Features
-- **Status:** Deferred (Post-MVP or Day 6 Stretch)
-- **Deferred items:**
-  - **Multi-garment detection/segmentation** (e.g., YOLO/Fashionpedia/Grounding DINO): Stretch goal after single-item visual search + evaluation are complete.
-  - **AI Fashion Buddy (LLM chat):** Do *not* self-host Qwen on free tiers. Stretch goal via free-tier external API (e.g., Gemini API or Groq) grounded in real Postgres query results.
-  - **LightGBM personalized ranking:** Requires real user interaction logs (`impression`, `click`, `swap`, `save`), which don't exist at launch. We will design our ranking interface cleanly and optionally log interactions so ML ranking can slot in later.
-  - **Virtual try-on / full digital wardrobe:** Out of scope for 7-day MVP.
+- **Status:** Deferred (Post-MVP or M8 Stretch)
+- **Deferred (unless a demonstrated requirement justifies them):**
+  - **Microservices, Redis, Celery/ARQ, Kubernetes:** Unnecessary operational complexity for MVP scale.
+  - **Self-hosted LLMs (e.g., Qwen):** Exceed free-tier compute/VRAM limits.
+  - **LightGBM / personalized ML ranking:** Requires real user interaction logs (`impression`, `click`, `swap`, `save`), which don't exist at launch. Keep ranking interfaces clean so ML ranking can slot in later.
+  - **Multi-garment detection/segmentation** (M8 stretch): After single-item visual search + evaluation are complete.
+  - **AI Fashion Buddy** (M8 stretch): External free-tier API grounded in real database query results (never hallucinated links).
+  - **Virtual try-on / full digital wardrobe:** Out of scope for MVP.
