@@ -1,4 +1,5 @@
 # Local development & testing dependencies (kept separate so production images stay lean)
 -r requirements.txt
 pytest==9.2.0
-httpx==0.29.0
+# Pinned to match supabase==2.34.3's httpx<0.29 constraint
+httpx==0.28.1

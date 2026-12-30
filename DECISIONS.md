@@ -17,12 +17,12 @@
 | ADR-001 | MVP Scope & Roadmap | Accepted | Modular monolith; M0–M8 milestone plan; `pydantic-settings` + `pytest`/`httpx` in M1 |
 | ADR-002 | Frontend & Hosting | Accepted | React + TypeScript + Vite + Tailwind CSS; native Vercel deployment (no frontend Docker wrapper) |
 | ADR-003 | Backend Framework | Accepted | FastAPI (extending existing `backend/main.py`) |
-| ADR-004 | DB, Storage & Access Pattern | Accepted (Eval Access) | Supabase Free (PostgreSQL + `pgvector` HNSW + Storage); evaluate `supabase` client vs. `psycopg` |
+| ADR-004 | DB, Storage & Access Pattern | Accepted | Supabase Free + **Supabase Python client only** (PostgREST, `.rpc()` pgvector, Storage); no `psycopg` for MVP |
 | ADR-005 | Vector Table Schema | Accepted | Separate tables: `product_embeddings_fashionclip` (512-d) & `product_embeddings_siglip` (768-d) |
 | ADR-006 | Vision Models & Runtime | Under Evaluation | Benchmark FashionCLIP vs. FashionSigLIP & FP32/INT8/FP16 (where supported); ONNX Runtime under evaluation |
 | ADR-007 | Embedding Generation | Accepted | Cloud notebooks (Google Colab / Kaggle) — zero local ML weights |
 | ADR-008 | ML Backend Hosting | Under Evaluation | HF Docker/Gradio locked; select host after M4–M7 RAM/latency measurements (Render Free is candidate) |
-| ADR-009 | Product Dataset & Links | Provisional (Verify) | Curated 500–1,000 item public dataset + honest retail search links (no scraping) |
+| ADR-009 | Product Dataset & Links | Accepted (Non-Commercial) | 500–1,000 curated subset from Kaggle `paramaggarwal` (Colab/Kaggle only); attribution & copyright caveat documented |
 | ADR-010 | Auth & Local Dev Hygiene | Accepted | No login wall; lightweight local env; `.env` + `.gitignore` before first commit |
 | ADR-011 | Deferred / Stretch Scope | Deferred | Microservices, Redis, Celery/ARQ, K8s, self-hosted LLMs, LightGBM, detection, chat helper |
 
@@ -110,12 +110,20 @@
 - **Advantages & Trade-offs:**
   - (+) One dashboard, one set of credentials, native SQL + vector queries, easy to inspect tables visually.
   - (–) Must manually wake the project (or send periodic lightweight health pings) before sharing links with recruiters; must keep SQL schema/seed scripts in Git because there are no free backups.
-- **Database Access Pattern (Under Evaluation for M3):**
-  - Use the **Supabase Python client** for Supabase APIs such as **Storage** where appropriate.
-  - Evaluate **direct PostgreSQL access via `psycopg` (v3)** vs. **Supabase PostgREST + `.rpc()` SQL functions** before choosing the primary DB access pattern. **Do not introduce both `supabase` DB access and `psycopg` without a clear separation of responsibilities.**
-  - **Verified Supabase Free-Tier Networking Catch (Dec 2026):** Direct Postgres host (`db.<project-ref>.supabase.co:5432`) is **IPv6-only**. IPv4-only environments must connect through the **Supavisor shared pooler** (`*.pooler.supabase.com`): port `5432` (**Session mode** for long-running servers) or port `6543` (**Transaction mode** for serverless/short-lived connections).
-  - **Similarity Retrieval:** Use a database-side SQL function/RPC (`pgvector` cosine distance + metadata filters) where appropriate so filtering and vector ranking stay atomic inside PostgreSQL.
-- **Limitations & Reconsideration Triggers:** Revisit a dedicated vector engine (Qdrant/FAISS) if the catalogue grows past ~500k–1M vectors or query latency/DB RAM becomes a bottleneck. Revisit Cloudflare R2 if image egress approaches 5 GB/month.
+- **Database Access Pattern (Locked for MVP):**
+  - Use the **`supabase` Python client** as the **only** primary database and storage client:
+    - PostgREST API for PostgreSQL table reads/filters (`products`).
+    - `.rpc()` calls for database-side SQL/`pgvector` similarity retrieval functions.
+    - Storage API for uploading/referencing thumbnails in the `product-images` bucket.
+  - **Do NOT introduce `psycopg` for the MVP.**
+  - **Rationale:** One client, one credential model, HTTPS-only communication (avoids Supabase Free Tier's IPv6-only direct Postgres host and Supavisor pooler setup/URL-encoding complexity), and keeps `backend/venv` and future containers lean.
+  - **Trade-offs:**
+    - (+) Zero pooler/connection-lifecycle plumbing; works identically from local Windows, Colab, and container hosts.
+    - (–) Less flexible than direct SQL for complex multi-statement transactions, bulk `COPY` loads, or arbitrary ad-hoc joins (handled via curated SQL RPC functions instead).
+  - **Reference Note (if reconsidering later):** Direct Postgres host (`db.<project-ref>.supabase.co:5432`) is **IPv6-only** on Supabase Free Tier; any future `psycopg` adoption from IPv4 networks must use the **Supavisor shared pooler** (`*.pooler.supabase.com`: port `5432` Session mode or port `6543` Transaction mode).
+- **Limitations & Reconsideration Triggers:**
+  - Introduce `psycopg` (with clear boundary separation from Storage) only if we hit concrete needs that PostgREST + `.rpc()` cannot handle cleanly (e.g., complex multi-table ACID transactions or high-throughput bulk ingestion).
+  - Revisit a dedicated vector engine (Qdrant/FAISS) if the catalogue grows past ~500k–1M vectors or query latency/DB RAM becomes a bottleneck. Revisit Cloudflare R2 if image egress approaches 5 GB/month.
 
 ---
 
@@ -194,20 +202,37 @@
 
 ---
 
-## ADR-009: Product Catalogue Dataset & Shopping Links
-- **Status:** Provisional — **review dataset license caveat before publishing**
-- **Decision:** Do **not** live-scrape Myntra, Meesho, or Flipkart (no free public API, fragile anti-bot blocks, ToS violations). Instead, seed a **curated, balanced subset of 500–1,000 items** from a public dataset, mirror resized thumbnails in Supabase Storage, and generate **transparent smart search links** on product cards (e.g., *"Search similar on Myntra / Flipkart"* using brand + color + category query).
-- **Dataset Licensing Verification (checked Dec 2026):**
-  - **Kaggle *Fashion Product Images (Small)* (`paramaggarwal`):** Listed under **MIT License** on Kaggle, *caveat:* underlying images originated from Myntra — treat strictly as a **non-commercial educational/portfolio demo** with proper attribution and keep the dataset small and curated.
-  - **Fashionpedia:** Annotations/ontology are **CC BY 4.0**, while images come from third-party photo platforms (Flickr/Unsplash) subject to their original licenses.
-  - **DeepFashion / DeepFashion2:** Explicitly **non-commercial research only**.
+## ADR-009: Product Catalogue Dataset, Storage Pipeline & Shopping Links
+- **Status:** Accepted — **strictly non-commercial portfolio use only**
+- **Decision:**
+  - Do **not** live-scrape Myntra, Meesho, or Flipkart (no free public API, fragile anti-bot blocks, ToS violations).
+  - Use a **curated, balanced subset of 500–1,000 products** from Kaggle's **Fashion Product Images (Small)** dataset (`paramaggarwal/fashion-product-images-small`).
+  - Download, filter, and preprocess images **exclusively in Google Colab or Kaggle Notebooks** (never store the raw ~44k-image dataset locally).
+  - Upload **resized thumbnails** to the Supabase Storage `product-images` bucket and insert cleaned product metadata into PostgreSQL (`products` table).
+  - Never commit raw dataset files or images to GitHub.
+  - Generate **transparent smart search links** on product cards (e.g., *"Search similar on Myntra / Flipkart"* built from title/color/article type query) rather than fake or broken direct product URLs.
+- **Dataset Schema Verification (checked Dec 2026):**
+  - ~44,000–44,400 `.jpg` images mapped by product ID (`images/<id>.jpg`).
+  - `styles.csv` contains **10 columns:** `id`, `gender`, `masterCategory`, `subCategory`, `articleType`, `baseColour`, `season`, `year`, `usage`, `productDisplayName`.
+  - **Schema mapping note:** `styles.csv` does **not** include `brand` or `price_inr`. Leave `price_inr` and `brand` nullable (do **not** fabricate fake prices silently; if adding demo pricing for budget testing later, label it explicitly as estimated/synthetic).
+- **Licensing & Redistribution Verification (checked Dec 2026):**
+  - Kaggle lists `paramaggarwal/fashion-product-images-small` under the **MIT License**.
+  - **Critical copyright caveat:** The MIT License applies to the uploader's *compilation, CSV structuring, and packaging* — it does **not** waive third-party copyright over the underlying product photographs, which were originally sourced/scraped from **Myntra** (and respective brands/photographers).
+  - **Therefore:**
+    - Treat this strictly as a **non-commercial educational/portfolio demonstration**.
+    - Do **not** redistribute the dataset or reuse these images in any commercial product/storefront.
+    - Include explicit dataset attribution and this copyright notice in `README.md`.
+    - Keep the hosted subset small (500–1,000 resized thumbnails) and respect takedown requests immediately if received.
+  - *Other datasets reviewed:* **Fashionpedia** (annotations CC BY 4.0; images subject to Flickr/Unsplash licenses); **DeepFashion / DeepFashion2** (strictly non-commercial research only).
 - **Alternatives Considered:**
   - *Live scraping Myntra/Flipkart:* Breaks reliably on CAPTCHAs/HTML changes; violates ToS.
   - *Manually curating 50–100 live product URLs:* Great for live links, too small for meaningful visual similarity retrieval.
+  - *Self-shot or licensed stock fashion catalogue:* Cleanest IP rights, but impractical to assemble 500–1,000 labeled garments during a short MVP.
 - **Advantages & Trade-offs:**
-  - (+) 100% reliable demo, instant thumbnail loading, zero 404 product links, clean decoupled schema ready for affiliate feeds later (e.g., Flipkart Affiliate / Cuelinks).
-  - (–) Not live inventory/pricing — clearly disclose in UI & README that prices/catalog are demo data and buttons link to live search results.
-- **Limitations & Reconsideration Triggers:** Replace the seeded dataset with an approved affiliate/product feed if Stylemate ever moves from portfolio demo to commercial product.
+  - (+) Reliable demo, instant thumbnail loading via Supabase Storage, zero 404 product links, zero local disk bloat.
+  - (+) Decoupled `products` schema allows swapping in official affiliate/product feeds later without rewriting ML retrieval code.
+  - (–) Images carry third-party copyright restrictions (non-commercial demo only); no real live inventory/pricing.
+- **Limitations & Reconsideration Triggers:** Replace the entire dataset with an approved affiliate/product API feed or properly licensed/consented photography before any commercial launch, public dataset redistribution, or monetization. Revisit subset size (500 vs. 1,000) if Supabase Storage (1 GB) or egress (5 GB/mo) usage becomes meaningful (1,000 resized JPEG thumbnails at ~25–50 KB each is only ~25–50 MB).
 
 ---
 

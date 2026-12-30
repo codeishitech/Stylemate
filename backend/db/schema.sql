@@ -100,3 +100,20 @@ CREATE POLICY "Public read siglip embeddings"
     ON product_embeddings_siglip
     FOR SELECT
     USING (TRUE);
+
+-- 6. Explicit table/sequence privileges (required on newer Supabase setups)
+-- RLS policies control *which rows* are accessible; GRANTs control *which actions*
+-- each role can attempt on the table.
+GRANT SELECT ON TABLE
+    public.products,
+    public.product_embeddings_fashionclip,
+    public.product_embeddings_siglip
+    TO anon, authenticated;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+    public.products,
+    public.product_embeddings_fashionclip,
+    public.product_embeddings_siglip
+    TO service_role;
+
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;

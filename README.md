@@ -7,15 +7,15 @@
 
 ## Project Status
 
-**Current Milestone:** M0 — Repository hygiene, architecture log, and baseline setup.
+**Current Milestone:** M2 complete (React/Vite/Tailwind foundation connected to FastAPI); preparing **M3 — Curated Catalogue & DB Read Path**.
 
 What exists today:
-- Working starter **FastAPI** backend (`backend/main.py`) with `/` and `/health` endpoints.
-- Static HTML/CSS/JavaScript frontend prototype (`frontend/`) verifying backend connectivity.
-- Initial **Supabase PostgreSQL + `pgvector`** schema (`backend/db/schema.sql`) with separate embedding tables for benchmarking (`512-d` and `768-d`) and Row Level Security enabled.
-- Architecture & technology decision log ([DECISIONS.md](DECISIONS.md)).
+- Working **FastAPI** backend (`backend/main.py`) with typed `pydantic-settings` config (`backend/app/core/config.py`), env-driven CORS, and 5 passing `pytest` tests (`backend/tests/test_health.py`).
+- **React + TypeScript + Vite + Tailwind CSS** frontend (`frontend/`) with typed health-check service (`src/services/api.ts`).
+- Initial **Supabase PostgreSQL + `pgvector`** schema (`backend/db/schema.sql`) with separate embedding tables (`512-d` and `768-d`) and Row Level Security enabled.
+- Architecture & technology decision log ([DECISIONS.md](DECISIONS.md)) and archived initial blueprint ([docs/BLUEPRINT.md](docs/BLUEPRINT.md)).
 
-Not implemented yet: React/Vite/Tailwind frontend migration, backend config/testing, dataset ingestion, model benchmarking, visual search, outfit ranking, containerization, and deployment.
+Not implemented yet: dataset ingestion, catalogue API/UI, model benchmarking, visual search, outfit ranking, containerization, and deployment.
 
 ---
 
@@ -75,5 +75,14 @@ Open `frontend/index.html` in a browser (with the backend running) and click **C
 - Keep local development lightweight — run PyTorch/model-weight downloads in Google Colab or Kaggle rather than locally.
 - Add dependencies only when the corresponding milestone requires them.
 
+## Dataset Attribution & Licensing Notice
+
+Stylemate's planned demo catalogue uses a small, curated subset (500–1,000 items) of **Fashion Product Images (Small)** by **Param Aggarwal** (`paramaggarwal/fashion-product-images-small`) on Kaggle.
+
+- **License & Copyright Caveat:** Although the Kaggle listing carries an **MIT License** (covering the uploader's compilation and CSV packaging), the underlying product photographs originate from third-party commercial sources (**Myntra** / respective brands and photographers).
+- **Usage Scope:** Used strictly for **non-commercial, educational, and portfolio demonstration** purposes. No raw dataset files are committed to this repository, and the dataset is **not** redistributed for commercial use.
+- **Commercial Transition:** Before any commercial release, all demo data and images must be replaced with properly licensed assets or approved affiliate/product feeds.
+
 ## Documentation
 - [DECISIONS.md](DECISIONS.md) — Architecture decisions, trade-offs, and free-tier verification notes.
+- [docs/BLUEPRINT.md](docs/BLUEPRINT.md) — Original project blueprint (PRD, initial architecture, roadmap).
