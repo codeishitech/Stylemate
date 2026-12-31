@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import FilterBar from "./components/FilterBar";
+import OutfitBuilder from "./components/OutfitBuilder";
 import ProductCard from "./components/ProductCard";
+import ShopTheLook from "./components/ShopTheLook";
 import {
   checkBackendHealth,
   fetchFilterOptions,
@@ -8,7 +10,7 @@ import {
 } from "./services/api";
 import type { FilterOptions, Product, ProductQuery } from "./types/product";
 
-type View = "home" | "discover";
+type View = "home" | "discover" | "shop" | "wardrobe";
 
 type ConnectionState =
   | { kind: "idle"; message: string }
@@ -35,6 +37,12 @@ export default function App() {
   const [total, setTotal] = useState(0);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [styleAnchor, setStyleAnchor] = useState<Product | null>(null);
+
+  function openOutfitBuilder(product: Product) {
+    setStyleAnchor(product);
+    setView("wardrobe");
+  }
 
   // Debounce search typing by 250ms so typing "tshirt" triggers 1 request instead of 6.
   useEffect(() => {
@@ -64,7 +72,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    if (view !== "discover") return;
+    if (view === "home" || filterOptions !== null) return;
 
     let cancelled = false;
     fetchFilterOptions()
@@ -72,13 +80,13 @@ export default function App() {
         if (!cancelled) setFilterOptions(opts);
       })
       .catch(() => {
-        // Error surface is handled by the main product fetch state
+        // Error surface is handled by the active view's fetch state
       });
 
     return () => {
       cancelled = true;
     };
-  }, [view]);
+  }, [view, filterOptions]);
 
   useEffect(() => {
     if (view !== "discover") return;
@@ -146,22 +154,36 @@ export default function App() {
           >
             Discover
           </button>
-          <span
-            className="hidden cursor-default text-muted/70 sm:inline"
-            title="Coming in M5"
+          <button
+            type="button"
+            onClick={() => setView("shop")}
+            className={`cursor-pointer transition-colors hover:text-espresso ${
+              view === "shop"
+                ? "font-semibold text-espresso underline underline-offset-4"
+                : "text-muted"
+            }`}
           >
             Shop the Look
-          </span>
-          <span
-            className="hidden cursor-default text-muted/70 sm:inline"
-            title="Coming in M6"
+          </button>
+          <button
+            type="button"
+            onClick={() => setView("wardrobe")}
+            className={`cursor-pointer transition-colors hover:text-espresso ${
+              view === "wardrobe"
+                ? "font-semibold text-espresso underline underline-offset-4"
+                : "text-muted"
+            }`}
           >
             My Wardrobe
-          </span>
+          </button>
         </nav>
       </header>
 
-      {view === "home" ? (
+      {view === "shop" ? (
+        <ShopTheLook options={filterOptions} onStyleThis={openOutfitBuilder} />
+      ) : view === "wardrobe" ? (
+        <OutfitBuilder initialAnchor={styleAnchor} />
+      ) : view === "home" ? (
         <main className="mx-auto max-w-2xl px-6 py-28 text-center sm:py-36">
           <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">
             From Inspiration to Your Wardrobe.
@@ -173,8 +195,15 @@ export default function App() {
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <button
               type="button"
-              onClick={() => setView("discover")}
+              onClick={() => setView("shop")}
               className="cursor-pointer bg-espresso px-7 py-3.5 text-sm font-medium text-white transition-colors hover:bg-espresso-hover"
+            >
+              Shop the Look
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("discover")}
+              className="cursor-pointer border border-espresso px-7 py-3.5 text-sm font-medium text-espresso transition-colors hover:bg-espresso hover:text-white"
             >
               Browse Catalogue
             </button>
@@ -182,7 +211,7 @@ export default function App() {
               type="button"
               onClick={handleCheckBackend}
               disabled={connection.kind === "loading"}
-              className="cursor-pointer border border-espresso px-7 py-3.5 text-sm font-medium text-espresso transition-colors hover:bg-espresso hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
+              className="cursor-pointer border border-espresso/40 px-7 py-3.5 text-sm font-medium text-espresso transition-colors hover:bg-espresso/10 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {connection.kind === "loading" ? "Connecting..." : "Check Backend"}
             </button>
@@ -239,7 +268,11 @@ export default function App() {
             <>
               <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
                 {products.map((product) => (
-                  <ProductCard key={product.id} product={product} />
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    onStyleThis={openOutfitBuilder}
+                  />
                 ))}
               </div>
 

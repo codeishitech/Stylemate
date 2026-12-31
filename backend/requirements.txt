@@ -1,7 +1,11 @@
-# Core API runtime dependencies (lightweight — no PyTorch/ML frameworks locally)
+# Core API runtime dependencies (lightweight — no PyTorch/HuggingFace transformers locally)
 # Matches installed versions in backend/venv (Python 3.13.0)
 fastapi==0.168.5
 uvicorn==0.58.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
 supabase==2.34.3
+onnxruntime==1.32.0
+numpy==2.6.0
+pillow==13.0.0
+python-multipart==0.0.37

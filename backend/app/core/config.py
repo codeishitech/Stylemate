@@ -24,8 +24,11 @@ class Settings(BaseSettings):
     supabase_anon_key: str | None = None
     supabase_service_role_key: str | None = None
 
-    # Active embedding model identifier (updated after M4 benchmarking)
-    active_model_name: str = "fashion-clip"
+    # Active embedding model identifier (selected via M4 benchmark)
+    active_model_name: str = "Marqo/marqo-fashionSigLIP"
+
+    # Local/container cache directory for ONNX model weights (gitignored)
+    model_cache_dir: str = str(Path(__file__).resolve().parents[2] / ".hf_cache")
 
     @property
     def allowed_origins_list(self) -> list[str]:

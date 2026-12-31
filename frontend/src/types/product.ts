@@ -43,3 +43,50 @@ export interface ProductQuery {
   limit?: number;
   offset?: number;
 }
+
+export interface SearchMatch extends Product {
+  similarity: number;
+}
+
+export interface VisualSearchResponse {
+  items: SearchMatch[];
+  model: string;
+  encode_ms: number;
+  db_ms: number;
+}
+
+export interface OutfitSearchSlot {
+  sub_category: string;
+  label: string;
+  items: SearchMatch[];
+}
+
+export interface OutfitSearchResponse {
+  slots: OutfitSearchSlot[];
+  model: string;
+  encode_ms: number;
+  db_ms: number;
+}
+
+export interface RecommendedItem {
+  product: Product;
+  score: number;
+  reason: string;
+}
+
+export interface OutfitRecommendationSlot {
+  sub_category: string;
+  items: RecommendedItem[];
+}
+
+export interface OutfitRecommendationResponse {
+  anchor: Product;
+  slots: OutfitRecommendationSlot[];
+}
+
+export interface SavedLook {
+  id: string;
+  createdAt: string;
+  anchor: Product;
+  pieces: { sub_category: string; product: Product; reason: string }[];
+}
