@@ -7,15 +7,16 @@
 
 ## Project Status
 
-**Current Milestone:** M2 complete (React/Vite/Tailwind foundation connected to FastAPI); preparing **M3 — Curated Catalogue & DB Read Path**.
+**Current Milestone:** M4 complete (680 catalogue embeddings benchmarked & stored in Supabase `pgvector`); preparing **M5 — Live Visual Search**.
 
 What exists today:
-- Working **FastAPI** backend (`backend/main.py`) with typed `pydantic-settings` config (`backend/app/core/config.py`), env-driven CORS, and 5 passing `pytest` tests (`backend/tests/test_health.py`).
-- **React + TypeScript + Vite + Tailwind CSS** frontend (`frontend/`) with typed health-check service (`src/services/api.ts`).
-- Initial **Supabase PostgreSQL + `pgvector`** schema (`backend/db/schema.sql`) with separate embedding tables (`512-d` and `768-d`) and Row Level Security enabled.
+- Working **FastAPI** backend (`backend/main.py`) with typed `pydantic-settings` config (`backend/app/core/config.py`), env-driven CORS, catalogue search/filter API (`/api/products`), and 14 passing `pytest` tests.
+- **React + TypeScript + Vite + Tailwind CSS** frontend (`frontend/`) with Discover catalogue grid, search, and colour-family filtering.
+- **Supabase PostgreSQL + `pgvector` (HNSW)** populated with **680 curated `600×800` products** and embeddings for both **FashionCLIP (`512-d`)** and **Marqo-FashionSigLIP (`768-d`)**.
+- **Model & Runtime Benchmark (`notebooks/02_benchmark_models.ipynb`):** Selected **`Marqo/marqo-fashionSigLIP`** via **ONNX Runtime INT8** (`95.29%` Recall@5, `0.9883` cosine fidelity vs. FP32, `206.8 MB` peak RSS, `150.6 ms` p50 CPU latency).
 - Architecture & technology decision log ([DECISIONS.md](DECISIONS.md)) and archived initial blueprint ([docs/BLUEPRINT.md](docs/BLUEPRINT.md)).
 
-Not implemented yet: dataset ingestion, catalogue API/UI, model benchmarking, visual search, outfit ranking, containerization, and deployment.
+Not implemented yet: live visual search endpoint & UI (M5), rule-based outfit recommendations (M6), containerization & deployment (M7).
 
 ---
 
@@ -28,9 +29,9 @@ Not implemented yet: dataset ingestion, catalogue API/UI, model benchmarking, vi
 | Database | Supabase PostgreSQL + `pgvector` (HNSW) | Schema ready |
 | Image Storage | Supabase Storage (`product-images` bucket) | Bucket created |
 | ML Experimentation | Google Colab / Kaggle (FashionCLIP & FashionSigLIP) | Planned (M4) |
-| Inference Runtime | Pretrained fashion encoders (ONNX Runtime under evaluation) | Under evaluation (M4–M5) |
+| Inference Runtime | `Marqo/marqo-fashionSigLIP` + ONNX Runtime INT8 (`206.8 MB` RSS) | Selected (M4 benchmark) |
 | Containerization | Docker & Docker Compose (backend) | Planned (M7) |
-| Hosting | Vercel (frontend native); backend host TBD after resource tests | Under evaluation (M7) |
+| Hosting | Vercel (frontend native); Render Free (512 MB RAM) backend target | Accepted (verify M7) |
 
 See [DECISIONS.md](DECISIONS.md) for rationale, verified free-tier limits, alternatives considered, and reconsideration criteria.
 

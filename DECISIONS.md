@@ -19,9 +19,9 @@
 | ADR-003 | Backend Framework | Accepted | FastAPI (extending existing `backend/main.py`) |
 | ADR-004 | DB, Storage & Access Pattern | Accepted | Supabase Free + **Supabase Python client only** (PostgREST, `.rpc()` pgvector, Storage); no `psycopg` for MVP |
 | ADR-005 | Vector Table Schema | Accepted | Separate tables: `product_embeddings_fashionclip` (512-d) & `product_embeddings_siglip` (768-d) |
-| ADR-006 | Vision Models & Runtime | Under Evaluation | Benchmark FashionCLIP vs. FashionSigLIP & FP32/INT8/FP16 (where supported); ONNX Runtime under evaluation |
+| ADR-006 | Vision Models & Runtime | **Accepted** | **`Marqo/marqo-fashionSigLIP` (768-d)** + **ONNX Runtime INT8** (`206.8 MB` RSS, `150.6 ms` p50, `0.9883` cos vs FP32) |
 | ADR-007 | Embedding Generation | Accepted | Cloud notebooks (Google Colab / Kaggle) — zero local ML weights |
-| ADR-008 | ML Backend Hosting | Under Evaluation | HF Docker/Gradio locked; select host after M4–M7 RAM/latency measurements (Render Free is candidate) |
+| ADR-008 | ML Backend Hosting | **Accepted (Verify Live)** | **Render Free** (512 MB RAM, no card) validated by `206.8 MB` INT8 RSS; Docker & live RAM check in M7 |
 | ADR-009 | Product Dataset & Links | Accepted (Non-Commercial) | 680 curated items; high-res `fashion-product-images-dataset` resized to `600×800` (Colab/Kaggle only) |
 | ADR-010 | Auth & Local Dev Hygiene | Accepted | No login wall; lightweight local env; `.env` + `.gitignore` before first commit |
 | ADR-011 | Deferred / Stretch Scope | Deferred | Microservices, Redis, Celery/ARQ, K8s, self-hosted LLMs, LightGBM, detection, chat helper |
@@ -140,32 +140,30 @@
 
 ---
 
-## ADR-006: Pretrained Vision Models & Inference Runtime — Benchmark Before Selecting
-- **Status:** Under Evaluation (M4–M5)
-- **Decision:** Benchmark two open-weight fashion vision-language models (and compatible pretrained baselines) on our curated dataset before committing to one for deployment:
-  1. **`patrickjohncyh/fashion-clip`** — **MIT License**, ~150M params, **512-dim** embeddings (updated FashionCLIP 2.0 based on `laion/CLIP-ViT-B-32-laion2B-s34B-b79K`).
-  2. **`Marqo/marqo-fashionSigLIP`** — **Apache 2.0 License**, ~203M params, **768-dim** embeddings (~600–800 MB FP32; requires `trust_remote_code=True` in `transformers` or `open_clip_torch`; also publishes `onnx/vision_model_int8.onnx` ~94 MB).
-- **Runtime & Quantization Evaluation (ONNX Runtime under evaluation):**
-  - Do **not** select ONNX Runtime or a quantized model solely because its file size is smaller.
-  - Benchmark across:
-    - Original PyTorch model vs. quantized variants (`FP32`, `INT8`, and `FP16` **only** where the model and execution provider natively support it).
-    - Retrieval quality & accuracy drift (Recall@K, Precision@K, cosine similarity drift vs. FP32 baseline).
-    - Peak RAM usage (critical for constrained free containers).
-    - Inference latency (cold load + single-image encode).
-    - Compatibility with the eventual hosting environment (CPU architecture, Python version, wheel availability).
-  - **Verified CPU Execution Caveat (Dec 2026):** Under `onnxruntime`'s default `CPUExecutionProvider`, **`FP16` is often slower than `FP32`** on standard x86 CPUs without native FP16 instructions due to runtime `Cast` overhead back to FP32. Test `FP16` only on providers/hardware that support it natively.
+## ADR-006: Pretrained Vision Models & Inference Runtime — Selected via M4 Benchmark
+- **Status:** Accepted (Benchmarked Dec 31, 2026 in `notebooks/02_benchmark_models.ipynb`)
+- **Decision:** Select **`Marqo/marqo-fashionSigLIP`** (`768`-d, **Apache 2.0 License**) served via **`onnxruntime` (`CPUExecutionProvider`)** using the published **`onnx/vision_model_int8.onnx`** (`89.6 MB`).
+- **Measured Retrieval Benchmark (Leave-One-Out on 680 `600×800` Supabase products):**
+  - **Article Type match:**
+    - `patrickjohncyh/fashion-clip` (`512`-d): Recall@1 `0.8132`, Recall@5 `0.9471`, Precision@5 `0.7412`, MRR `0.8689`
+    - **`Marqo/marqo-fashionSigLIP` (`768`-d):** Recall@1 **`0.8265`**, Recall@5 **`0.9529`**, Precision@5 **`0.7488`**, MRR **`0.8785`**
+  - **Article Type + Base Colour match:**
+    - `patrickjohncyh/fashion-clip` (`512`-d): Recall@1 `0.2912`, Recall@5 **`0.5809`**, Precision@5 `0.2303`, MRR `0.3978`
+    - **`Marqo/marqo-fashionSigLIP` (`768`-d):** Recall@1 **`0.2971`**, Recall@5 `0.5779`, Precision@5 **`0.2312`**, MRR **`0.4034`**
+- **Measured CPU Serving Runtime Benchmark (Isolated Subprocesses, 40-image sample):**
+  - `SigLIP PyTorch FP32 (CPU)`: Artifact `~780 MB`, Peak RSS **`1673.1 MB`**, Latency `228.0 ms` p50 / `238.0 ms` p95 → *exceeds 512 MB free-tier container*.
+  - `SigLIP ONNX FP32 (CPU)`: Artifact `354.5 MB`, Peak RSS **`677.6 MB`**, Latency `201.6 ms` p50 / `213.3 ms` p95 → *exceeds 512 MB free-tier container*.
+  - **`SigLIP ONNX INT8 (CPU)`:** Artifact **`89.6 MB`**, Peak RSS **`206.8 MB`**, Latency **`150.6 ms` p50 / `157.7 ms` p95**, Mean Cosine Similarity vs. FP32 **`0.9883`** (min `0.9747`) → *fits 512 MB RAM with ~300 MB headroom for FastAPI + OS, 34% faster than PyTorch CPU, minimal accuracy drift*.
 - **Important Verified API Reality Check (Dec 2026):**
   - Hugging Face **Inference Providers** (`router.huggingface.co`) give **$0 monthly credits** on free accounts (`HTTP 402`).
   - `Marqo/marqo-fashionSigLIP` uses custom code (`trust_remote_code=True`) and is **not** usable out of the box via generic serverless router endpoints.
-  - Therefore, **do not assume free hosted Hugging Face Inference API access** for either model.
 - **Alternatives Considered:**
-  - *Generic OpenAI CLIP (`ViT-B/32`):* Baseline option worth including in the benchmark notebook to show *why* fashion fine-tuning improves Recall@K.
-  - *Training a custom model from scratch:* Out of scope and unnecessary given strong pretrained fashion encoders.
+  - *`patrickjohncyh/fashion-clip`:* Strong runner-up (embeddings already stored in `product_embeddings_fashionclip`), slightly lower Recall@1/MRR on our catalogue.
+  - *PyTorch FP32 / ONNX FP32 serving:* Both exceeded 512 MB RSS in isolated CPU benchmarks.
 - **Advantages & Trade-offs:**
-  - (+) Both licenses (MIT / Apache 2.0) are permissive and portfolio-safe.
-  - (+) Quantitative model + runtime benchmarking provides strong AI/ML Engineer portfolio credibility.
-  - (–) Running inference on a free server requires matching peak RAM and CPU latency to real host limits (see ADR-008).
-- **Limitations & Reconsideration Triggers:** Re-evaluate model or quantization choice whenever measured Recall@K drops unacceptably, peak RAM approaches container limits, or latency degrades recruiter usability.
+  - (+) Empirically justified model + runtime choice: **8× lower RAM** than PyTorch CPU, **34% lower latency**, **0.9883 cosine fidelity**, permissive **Apache 2.0** license.
+  - (–) Query-time image encoding uses INT8 while offline catalogue embeddings are FP32 (verified `0.9883` cosine alignment; cross-precision retrieval works cleanly with normalized vectors).
+- **Limitations & Reconsideration Triggers:** Re-evaluate if live user-uploaded street/mirror photos show domain-gap issues (would motivate garment cropping/detection in M8) or if container RSS approaches 450 MB under FastAPI load.
 
 ---
 
@@ -183,22 +181,17 @@
 ---
 
 ## ADR-008: ML Backend Hosting & Containerization Strategy
-- **Status:** Under Evaluation — **select after M4–M5/M7 resource and compatibility testing**
+- **Status:** Accepted (Verify live container RSS in M7)
 - **Verified Platform Checks (Dec 2026):**
   - **Hugging Face Spaces (user's new free account):** Both **Docker** and **Gradio** Spaces are locked behind paid plans — only **Static HTML Spaces** are free.
   - **Koyeb:** New accounts now require paid plans / credit card verification.
   - **Render Free Tier:** Verified **no credit card required**, **512 MB RAM**, ~0.1 CPU, **750 hrs/month**, Docker & Python native runtimes, 5 GB egress/month; spins down after **15 min** of inactivity (~30–60s cold start), ephemeral disk.
   - **Oracle Cloud Always Free / Google Cloud Run:** More RAM, but require a credit card for identity verification.
-- **Decision:** Do **not** lock a final backend host until M4–M5 establishes actual model runtime dependencies, peak RAM, and CPU latency. Introduce **Docker and Docker Compose in M7** (once dependencies stabilize), keeping backend containerization separate from Vercel's native frontend deployment.
-- **Candidate Paths to Evaluate:**
-  1. **Render Free (512 MB RAM, no card) + lightweight runtime** (e.g., ONNX Runtime if measured peak RAM & accuracy drift pass).
-  2. **Alternative free container platforms** verified at M7 against measured resource requirements.
-  3. **Client-side WASM/WebGPU (`Transformers.js`)** as a contingency if no free server meets RAM/latency needs (trade-off: visitor downloads model weights once).
-  4. **Hugging Face ZeroGPU** if unlocked once the account passes 30 days old (revisit post-MVP).
+- **Decision:** Target **Render Free (512 MB RAM, Docker)** for the FastAPI + ONNX Runtime INT8 backend, validated by M4's measured **`206.8 MB` peak RSS** (vs. `1673.1 MB` PyTorch and `677.6 MB` ONNX FP32). Introduce **Docker and Docker Compose in M7** once dependencies stabilize, keeping backend containerization separate from Vercel's native frontend deployment.
 - **Advantages & Trade-offs:**
-  - (+) Selecting after measuring prevents building Docker/deploy plumbing around a host that OOMs or requires payment.
-  - (–) Any sleeping $0 host introduces cold starts requiring clear loading UX.
-- **Limitations & Reconsideration Triggers:** Re-evaluate hosting immediately once M4–M5 produces peak RAM, container image size, and p95 CPU latency measurements.
+  - (+) True **$0 budget, no credit card**, real live ML inference in production.
+  - (–) 15-min idle sleep introduces ~30–60s cold starts requiring clear loading UX ("Waking up AI engine...").
+- **Limitations & Reconsideration Triggers:** Re-evaluate hosting in M7 if full FastAPI + ONNX container RSS exceeds ~450 MB under load.
 
 ---
 
