@@ -26,6 +26,7 @@ export default function App() {
   });
 
   const [filterOptions, setFilterOptions] = useState<FilterOptions | null>(null);
+  const [searchInput, setSearchInput] = useState("");
   const [filters, setFilters] = useState<ProductQuery>({
     limit: PAGE_SIZE,
     offset: 0,
@@ -34,6 +35,17 @@ export default function App() {
   const [total, setTotal] = useState(0);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
+
+  // Debounce search typing by 250ms so typing "tshirt" triggers 1 request instead of 6.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const normalized = searchInput.trim() || undefined;
+      setFilters((prev) =>
+        prev.q === normalized ? prev : { ...prev, q: normalized, offset: 0 }
+      );
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   async function handleCheckBackend() {
     setConnection({ kind: "loading", message: "Checking backend connection..." });
@@ -199,8 +211,13 @@ export default function App() {
           <FilterBar
             options={filterOptions}
             filters={filters}
+            searchInput={searchInput}
+            onSearchChange={setSearchInput}
             onChange={setFilters}
-            onReset={() => setFilters({ limit: PAGE_SIZE, offset: 0 })}
+            onReset={() => {
+              setSearchInput("");
+              setFilters({ limit: PAGE_SIZE, offset: 0 });
+            }}
           />
 
           {catalogError && (

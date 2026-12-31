@@ -22,7 +22,7 @@
 | ADR-006 | Vision Models & Runtime | Under Evaluation | Benchmark FashionCLIP vs. FashionSigLIP & FP32/INT8/FP16 (where supported); ONNX Runtime under evaluation |
 | ADR-007 | Embedding Generation | Accepted | Cloud notebooks (Google Colab / Kaggle) — zero local ML weights |
 | ADR-008 | ML Backend Hosting | Under Evaluation | HF Docker/Gradio locked; select host after M4–M7 RAM/latency measurements (Render Free is candidate) |
-| ADR-009 | Product Dataset & Links | Accepted (Non-Commercial) | 500–1,000 curated subset from Kaggle `paramaggarwal` (Colab/Kaggle only); attribution & copyright caveat documented |
+| ADR-009 | Product Dataset & Links | Accepted (Non-Commercial) | 680 curated items; high-res `fashion-product-images-dataset` resized to `600×800` (Colab/Kaggle only) |
 | ADR-010 | Auth & Local Dev Hygiene | Accepted | No login wall; lightweight local env; `.env` + `.gitignore` before first commit |
 | ADR-011 | Deferred / Stretch Scope | Deferred | Microservices, Redis, Celery/ARQ, K8s, self-hosted LLMs, LightGBM, detection, chat helper |
 
@@ -206,7 +206,8 @@
 - **Status:** Accepted — **strictly non-commercial portfolio use only**
 - **Decision:**
   - Do **not** live-scrape Myntra, Meesho, or Flipkart (no free public API, fragile anti-bot blocks, ToS violations).
-  - Use a **curated, balanced subset of 500–1,000 products** from Kaggle's **Fashion Product Images (Small)** dataset (`paramaggarwal/fashion-product-images-small`).
+  - Use a **curated, balanced subset of 680 products** initially seeded from `paramaggarwal/fashion-product-images-small` metadata (`styles.csv`).
+  - **Image resolution update (Dec 30, 2026):** The `Small` dataset stores tiny **`60×80` px** thumbnails (~1.2 KB each), which appeared blurry on cards and hurt visual encoder inputs. Upgraded the existing 680 image objects in place using Kaggle's full-resolution sibling **`paramaggarwal/fashion-product-images-dataset`** resized to crisp **`600×800` px JPEG (quality `85`)** with `?v=2` cache-busting on `image_url`.
   - Download, filter, and preprocess images **exclusively in Google Colab or Kaggle Notebooks** (never store the raw ~44k-image dataset locally).
   - Upload **resized thumbnails** to the Supabase Storage `product-images` bucket and insert cleaned product metadata into PostgreSQL (`products` table).
   - Never commit raw dataset files or images to GitHub.

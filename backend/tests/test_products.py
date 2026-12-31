@@ -10,12 +10,12 @@ SAMPLE_ROW = {
     "id": 1,
     "external_id": "15970",
     "source": "kaggle_myntra",
-    "title": "Turtle Check Men Navy Blue Shirt",
+    "title": "ADIDAS Men Navy Blue Tshirts",
     "brand": None,
     "gender": "Men",
     "master_category": "Apparel",
     "sub_category": "Topwear",
-    "article_type": "Shirts",
+    "article_type": "Tshirts",
     "base_colour": "Navy Blue",
     "season": "Fall",
     "usage": "Casual",
@@ -23,14 +23,14 @@ SAMPLE_ROW = {
     "price_inr": None,
     "image_path": "topwear/15970.jpg",
     "image_url": "https://example.supabase.co/storage/v1/object/public/product-images/topwear/15970.jpg",
-    "search_url": "https://www.myntra.com/Turtle%20Check%20Men%20Navy%20Blue%20Shirt",
+    "search_url": "https://www.myntra.com/ADIDAS%20Men%20Navy%20Blue%20Tshirts",
 }
 
 
 def _make_mock_client(data, count=None):
     """Build a chainable mock matching supabase-py's PostgREST query builder."""
     query = MagicMock()
-    for method in ("select", "eq", "ilike", "order", "range", "maybe_single"):
+    for method in ("select", "eq", "ilike", "or_", "order", "range", "maybe_single"):
         getattr(query, method).return_value = query
 
     response = MagicMock()
@@ -43,12 +43,12 @@ def _make_mock_client(data, count=None):
     return client, query
 
 
-def test_list_products_returns_paginated_response():
+def test_list_products_uses_colour_family_matching_and_pagination():
     mock_client, query = _make_mock_client([SAMPLE_ROW], count=1)
     app.dependency_overrides[_db_dependency] = lambda: mock_client
     try:
         client = TestClient(app)
-        res = client.get("/api/products?limit=12&offset=0&base_colour=Navy+Blue&q=Shirt")
+        res = client.get("/api/products?limit=12&offset=0&base_colour=Blue")
     finally:
         app.dependency_overrides.clear()
 
@@ -58,22 +58,60 @@ def test_list_products_returns_paginated_response():
     assert body["limit"] == 12
     assert body["offset"] == 0
     assert body["items"][0]["external_id"] == "15970"
-    query.eq.assert_any_call("base_colour", "Navy Blue")
-    query.ilike.assert_called_once_with("title", "%Shirt%")
+    query.ilike.assert_called_once_with("base_colour", "%Blue%")
     query.range.assert_called_once_with(0, 11)
 
 
-def test_list_products_escapes_sql_wildcards():
-    mock_client, query = _make_mock_client([], count=0)
+def test_list_products_expands_tshirt_variants_across_columns():
+    mock_client, query = _make_mock_client([SAMPLE_ROW], count=1)
     app.dependency_overrides[_db_dependency] = lambda: mock_client
     try:
         client = TestClient(app)
-        res = client.get("/api/products?q=100%25_cotton")
+        res = client.get("/api/products?q=tshirt")
     finally:
         app.dependency_overrides.clear()
 
     assert res.status_code == 200
-    query.ilike.assert_called_once_with("title", "%100\\%\\_cotton%")
+    assert query.or_.call_count == 1
+    clause = query.or_.call_args[0][0]
+    assert "title.ilike.%tshirt%" in clause
+    assert "title.ilike.%t-shirt%" in clause
+    assert "title.ilike.%t shirt%" in clause
+    assert "article_type.ilike.%tshirt%" in clause
+    assert "sub_category.ilike.%tshirt%" in clause
+    assert "base_colour.ilike.%tshirt%" in clause
+
+
+def test_list_products_ands_multiple_search_tokens():
+    mock_client, query = _make_mock_client([SAMPLE_ROW], count=1)
+    app.dependency_overrides[_db_dependency] = lambda: mock_client
+    try:
+        client = TestClient(app)
+        res = client.get("/api/products?q=adidas+tshirt")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert res.status_code == 200
+    assert query.or_.call_count == 2
+    first_clause = query.or_.call_args_list[0][0][0]
+    second_clause = query.or_.call_args_list[1][0][0]
+    assert "title.ilike.%adidas%" in first_clause
+    assert "article_type.ilike.%t-shirt%" in second_clause
+
+
+def test_list_products_escapes_wildcards_and_postgrest_delimiters():
+    mock_client, query = _make_mock_client([], count=0)
+    app.dependency_overrides[_db_dependency] = lambda: mock_client
+    try:
+        client = TestClient(app)
+        res = client.get("/api/products?q=100%25_a,b(c)")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert res.status_code == 200
+    clause = query.or_.call_args[0][0]
+    assert r"title.ilike.%100\%\_a b c%" in clause
+    assert "(c)" not in clause
 
 
 def test_list_products_rejects_invalid_limit():

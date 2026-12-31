@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import re
 
 from supabase import Client
 
@@ -11,6 +12,22 @@ PRODUCT_COLUMNS = (
 )
 
 FILTER_COLUMNS = "sub_category, article_type, base_colour, gender, usage"
+SEARCHABLE_COLUMNS = ("title", "article_type", "sub_category", "base_colour")
+MAX_SEARCH_TOKENS = 5
+
+# Common fashion spelling variants so "tshirt" matches "T-shirt", "T-Shirts", "Tshirts", etc.
+_TOKEN_VARIANTS: dict[str, tuple[str, ...]] = {
+    "tshirt": ("tshirt", "t-shirt", "t shirt"),
+    "tshirts": ("tshirt", "t-shirt", "t shirt"),
+    "t-shirt": ("tshirt", "t-shirt", "t shirt"),
+    "t-shirts": ("tshirt", "t-shirt", "t shirt"),
+    "sweatshirt": ("sweatshirt", "sweat shirt", "sweat-shirt"),
+    "sweatshirts": ("sweatshirt", "sweat shirt", "sweat-shirt"),
+    "flipflop": ("flipflop", "flip flop", "flip-flop"),
+    "flipflops": ("flipflop", "flip flop", "flip-flop"),
+    "trackpant": ("trackpant", "track pant", "track-pant"),
+    "trackpants": ("trackpant", "track pant", "track-pant"),
+}
 
 
 @dataclass(frozen=True)
@@ -23,9 +40,42 @@ class ProductFilters:
     q: str | None = None
 
 
-def _sanitize_search_term(term: str) -> str:
-    """Escape SQL LIKE wildcards so user input is matched literally."""
-    return term.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+def _sanitize_filter_value(term: str) -> str:
+    """Strip PostgREST logical-filter syntax chars and escape SQL LIKE wildcards."""
+    # PostgREST `.or_(...)` treats `,`, `(`, `)`, and quotes as syntax delimiters.
+    cleaned = re.sub(r'[,()"\']+', " ", term).strip()
+    return cleaned.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _expand_search_token(raw_token: str) -> list[str]:
+    """Expand a single query word into safe spelling variants."""
+    token = raw_token.lower()
+    if token in _TOKEN_VARIANTS:
+        return list(_TOKEN_VARIANTS[token])
+
+    variants = [token]
+    if "-" in token:
+        variants.append(token.replace("-", ""))
+        variants.append(token.replace("-", " "))
+    # Simple plural fallback ("shirts" -> "shirt", "shoes" -> "shoe")
+    if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+        variants.append(token[:-1])
+
+    # Deduplicate while preserving order
+    return list(dict.fromkeys(v for v in variants if v))
+
+
+def _build_token_or_clause(token: str) -> str | None:
+    """Build a PostgREST OR filter matching a token across key searchable columns."""
+    variants = _expand_search_token(token)
+    clauses: list[str] = []
+    for variant in variants:
+        safe = _sanitize_filter_value(variant)
+        if not safe:
+            continue
+        for column in SEARCHABLE_COLUMNS:
+            clauses.append(f"{column}.ilike.%{safe}%")
+    return ",".join(clauses) if clauses else None
 
 
 def list_products(
@@ -46,14 +96,21 @@ def list_products(
     if filters.article_type:
         query = query.eq("article_type", filters.article_type)
     if filters.base_colour:
-        query = query.eq("base_colour", filters.base_colour)
+        # Colour-family matching: selecting "Blue" also matches "Navy Blue", "Royal Blue", etc.
+        safe_colour = _sanitize_filter_value(filters.base_colour)
+        if safe_colour:
+            query = query.ilike("base_colour", f"%{safe_colour}%")
     if filters.gender:
         query = query.eq("gender", filters.gender)
     if filters.usage:
         query = query.eq("usage", filters.usage)
     if filters.q and filters.q.strip():
-        escaped = _sanitize_search_term(filters.q)
-        query = query.ilike("title", f"%{escaped}%")
+        tokens = filters.q.strip().split()[:MAX_SEARCH_TOKENS]
+        for token in tokens:
+            or_clause = _build_token_or_clause(token)
+            if or_clause:
+                # Multiple `.or_()` calls are AND-ed together by PostgREST.
+                query = query.or_(or_clause)
 
     response = query.order("id").range(offset, offset + limit - 1).execute()
     rows = response.data or []
